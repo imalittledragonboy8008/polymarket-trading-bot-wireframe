@@ -1,0 +1,16 @@
+[Unit]
+Description={{bot_name}} — Polymarket trading bot
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/{{bot_name}}
+EnvironmentFile=/opt/{{bot_name}}/.env
+ExecStart=/opt/{{bot_name}}/.venv/bin/{{bot_name}} run
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/var/log/{{bot_name}}.log
+StandardError=append:/var/log/{{bot_name}}.log
+
+[Install]
+WantedBy=multi-user.target

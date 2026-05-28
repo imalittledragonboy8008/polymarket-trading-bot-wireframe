@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv:*)",
+      "Bash(pytest:*)",
+      "Bash(ruff:*)",
+      "Bash(sqlite3:*)",
+      "Bash(./scripts/*:*)"
+    ]
+  }
+}
