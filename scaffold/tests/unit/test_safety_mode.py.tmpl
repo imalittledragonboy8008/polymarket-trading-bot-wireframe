@@ -1,0 +1,28 @@
+import pytest
+
+from {{bot_name}}.safety.mode import Mode, ModeTransitionError, transition
+
+
+def test_single_step_up_allowed() -> None:
+    assert transition(Mode.OBSERVE, Mode.QUOTE_ONLY) == Mode.QUOTE_ONLY
+    assert transition(Mode.QUOTE_ONLY, Mode.ARMED) == Mode.ARMED
+    assert transition(Mode.ARMED, Mode.LIVE) == Mode.LIVE
+
+
+def test_skip_step_forbidden() -> None:
+    with pytest.raises(ModeTransitionError):
+        transition(Mode.OBSERVE, Mode.ARMED)
+    with pytest.raises(ModeTransitionError):
+        transition(Mode.OBSERVE, Mode.LIVE)
+
+
+def test_drop_to_observe_always_allowed() -> None:
+    for src in [Mode.QUOTE_ONLY, Mode.ARMED, Mode.LIVE]:
+        assert transition(src, Mode.OBSERVE) == Mode.OBSERVE
+
+
+def test_partial_step_down_forbidden() -> None:
+    with pytest.raises(ModeTransitionError):
+        transition(Mode.LIVE, Mode.ARMED)
+    with pytest.raises(ModeTransitionError):
+        transition(Mode.ARMED, Mode.QUOTE_ONLY)
