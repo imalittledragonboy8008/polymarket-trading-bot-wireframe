@@ -1,0 +1,42 @@
+import asyncio
+
+import pytest
+
+from {{bot_name}}.alerts.queue import AlertQueue
+from {{bot_name}}.alerts.telegram import NullTelegramClient
+
+
+@pytest.mark.asyncio
+async def test_emit_then_drain_dispatches_to_sender() -> None:
+    sender = NullTelegramClient()
+    q = AlertQueue(sender=sender)
+    await q.start()
+    q.emit("test.event", foo="bar")
+    # Give the worker a tick to drain.
+    await asyncio.sleep(0.05)
+    await q.stop()
+    assert len(sender.sent) == 1
+    assert "test.event" in sender.sent[0]
+    assert "bar" in sender.sent[0]
+
+
+@pytest.mark.asyncio
+async def test_emit_is_non_blocking_even_with_slow_sender() -> None:
+    class SlowSender:
+        def __init__(self) -> None:
+            self.sent: list[str] = []
+        async def send(self, text: str) -> None:
+            await asyncio.sleep(0.5)
+            self.sent.append(text)
+
+    sender = SlowSender()
+    q = AlertQueue(sender=sender)
+    await q.start()
+    # Emit 5 times rapidly; should return immediately.
+    import time
+    start = time.monotonic()
+    for i in range(5):
+        q.emit("flood", i=i)
+    elapsed = time.monotonic() - start
+    assert elapsed < 0.05, f"emit took {elapsed}s, should be instant"
+    await q.stop()
