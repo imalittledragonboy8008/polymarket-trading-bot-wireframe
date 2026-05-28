@@ -1,0 +1,44 @@
+from pathlib import Path
+
+import pytest
+
+from {{bot_name}}.intent_log.ledger import (
+    Intent,
+    IntentLedger,
+    IntentNotFoundError,
+    Outcome,
+)
+
+
+@pytest.fixture
+def ledger(tmp_path: Path) -> IntentLedger:
+    return IntentLedger(tmp_path / "test.sqlite")
+
+
+def _intent(key: str = "k1") -> Intent:
+    return Intent(idempotency_key=key, kind="place_order", payload={"size": 1.0})
+
+
+def test_record_then_resolve(ledger: IntentLedger) -> None:
+    ledger.record(_intent())
+    ledger.resolve("k1", Outcome(status="confirmed", detail={"order_id": "o-1"}))
+    assert ledger.pending() == []
+
+
+def test_record_is_idempotent(ledger: IntentLedger) -> None:
+    ledger.record(_intent())
+    ledger.record(_intent())  # same key, no error
+    assert len(ledger.pending()) == 1
+
+
+def test_pending_returns_unresolved_only(ledger: IntentLedger) -> None:
+    ledger.record(_intent("k1"))
+    ledger.record(_intent("k2"))
+    ledger.resolve("k1", Outcome(status="confirmed", detail={}))
+    pending = ledger.pending()
+    assert [i.idempotency_key for i in pending] == ["k2"]
+
+
+def test_resolve_unknown_key_raises(ledger: IntentLedger) -> None:
+    with pytest.raises(IntentNotFoundError):
+        ledger.resolve("nope", Outcome(status="confirmed", detail={}))
