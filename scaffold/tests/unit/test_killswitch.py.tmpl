@@ -1,0 +1,28 @@
+from pathlib import Path
+
+from {{bot_name}}.safety.killswitch import Killswitch
+
+
+def test_not_triggered_when_file_absent(tmp_path: Path) -> None:
+    ks = Killswitch(path=str(tmp_path / "KILL"))
+    assert ks.is_triggered() is False
+
+
+def test_triggered_when_file_present(tmp_path: Path) -> None:
+    target = tmp_path / "KILL"
+    target.touch()
+    ks = Killswitch(path=str(target))
+    assert ks.is_triggered() is True
+
+
+def test_clear_removes_file(tmp_path: Path) -> None:
+    target = tmp_path / "KILL"
+    target.touch()
+    ks = Killswitch(path=str(target))
+    ks.clear()
+    assert ks.is_triggered() is False
+
+
+def test_clear_is_idempotent_when_file_absent(tmp_path: Path) -> None:
+    ks = Killswitch(path=str(tmp_path / "KILL"))
+    ks.clear()  # should not raise
