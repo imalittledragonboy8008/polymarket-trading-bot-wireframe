@@ -1,10 +1,11 @@
-# Wireframe build artifacts
+# Wireframe build artifacts and caches
 __pycache__/
 *.pyc
 .DS_Store
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.venv/
 
 # Test scaffolding output (created by tests/test_scaffold.sh)
 tests/output/
