@@ -1,0 +1,52 @@
+"""Tests for {{bot_name}}.config — runs inside the generated bot, not the wireframe."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from {{bot_name}}.config import AppConfig, load_config
+
+
+def test_load_defaults_when_no_files(tmp_path: Path) -> None:
+    cfg = load_config(config_dir=tmp_path)
+    assert cfg.safety.mode == "OBSERVE"
+    assert cfg.health.port == 8080
+
+
+def test_toml_overrides_defaults(tmp_path: Path) -> None:
+    (tmp_path / "{{bot_name}}.toml").write_text(
+        '[safety]\nmax_position = 100.0\n'
+    )
+    cfg = load_config(config_dir=tmp_path)
+    assert cfg.safety.max_position == 100.0
+
+
+def test_permissive_overlay_applied_when_env_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "{{bot_name}}.toml").write_text('[safety]\nmax_position = 100.0\n')
+    (tmp_path / "{{bot_name}}.permissive.toml").write_text(
+        '[safety]\nmax_position = 999.0\n'
+    )
+    monkeypatch.setenv("{{BOT_NAME_UPPER}}_PERMISSIVE", "1")
+    cfg = load_config(config_dir=tmp_path)
+    assert cfg.safety.max_position == 999.0
+
+
+def test_env_overrides_toml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "{{bot_name}}.toml").write_text(
+        '[polymarket]\nprivate_key = "from_toml"\n'
+    )
+    monkeypatch.setenv("PRIVATE_KEY", "from_env")
+    cfg = load_config(config_dir=tmp_path)
+    assert cfg.polymarket.private_key == "from_env"
+
+
+def test_config_is_frozen() -> None:
+    cfg = AppConfig()
+    with pytest.raises((ValueError, TypeError)):
+        cfg.safety.mode = "LIVE"  # type: ignore[misc]
