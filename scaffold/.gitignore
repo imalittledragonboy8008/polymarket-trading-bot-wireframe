@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+*.egg-info/
+
+# Test / linter caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# Runtime state (gitignored — every bot has its own data dir)
+data/
+*.sqlite
+*.sqlite-journal
+*.log
+
+# Secrets
+.env
+
+# Editor/OS
+.DS_Store
+.vscode/
+.idea/
