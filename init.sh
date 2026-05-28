@@ -48,7 +48,7 @@ main() {
         esac
     done
 
-    echo "TODO: prompts and assembly (see Task 27)"
+    echo "TODO: prompts and assembly (see Task 26)"
     echo "WIREFRAME_DIR=$WIREFRAME_DIR"
     echo "WORKSPACE_DIR=$WORKSPACE_DIR"
     echo "no_git=$no_git"

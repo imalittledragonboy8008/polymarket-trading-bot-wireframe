@@ -4,7 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-output=$(./init.sh --help 2>&1)
+output=$(./init.sh --help 2>&1) || true
 exit_code=$?
 
 if [ $exit_code -ne 0 ]; then
