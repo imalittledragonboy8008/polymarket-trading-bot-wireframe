@@ -1,0 +1,36 @@
+import pytest
+
+from {{bot_name}}.safety.exposure import (
+    ExposureBreachError,
+    ExposureGuard,
+    ExposureSnapshot,
+)
+
+
+def test_within_caps_does_not_raise() -> None:
+    g = ExposureGuard(max_position=100.0, max_loss_per_day=50.0)
+    g.check(ExposureSnapshot(50.0, 0.0, -10.0))
+
+
+def test_position_breach_raises() -> None:
+    g = ExposureGuard(max_position=100.0, max_loss_per_day=50.0)
+    with pytest.raises(ExposureBreachError, match="position"):
+        g.check(ExposureSnapshot(101.0, 0.0, 0.0))
+
+
+def test_loss_breach_raises() -> None:
+    g = ExposureGuard(max_position=100.0, max_loss_per_day=50.0)
+    with pytest.raises(ExposureBreachError, match="loss"):
+        g.check(ExposureSnapshot(0.0, -40.0, -20.0))
+
+
+def test_zero_cap_disables_check() -> None:
+    g = ExposureGuard(max_position=0.0, max_loss_per_day=0.0)
+    g.check(ExposureSnapshot(999999.0, -999999.0, -999999.0))
+
+
+def test_negative_caps_rejected() -> None:
+    with pytest.raises(ValueError):
+        ExposureGuard(max_position=-1.0, max_loss_per_day=0.0)
+    with pytest.raises(ValueError):
+        ExposureGuard(max_position=0.0, max_loss_per_day=-1.0)
