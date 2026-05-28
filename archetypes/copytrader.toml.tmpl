@@ -1,0 +1,33 @@
+# {{bot_name}}.toml — main config for copytrader archetype
+# Loaded by src/{{bot_name}}/config.py. Defaults are deliberately CONSERVATIVE
+# — you must explicitly raise caps and progress through safety modes.
+
+[safety]
+mode = "OBSERVE"               # OBSERVE | QUOTE_ONLY | ARMED | LIVE
+max_position = 100.0           # absolute position cap (USDC)
+max_loss_per_day = 50.0        # daily realised+unrealised loss cap (USDC)
+killswitch_path = "/tmp/{{bot_name}}_KILL"
+
+[telegram]
+enabled = true
+# bot_token + chat_id sourced from .env
+
+[polymarket]
+clob_base_url = "https://clob.polymarket.com"
+gamma_base_url = "https://gamma-api.polymarket.com"
+ws_enabled = false             # see venue/ws_fallback.py — keep false in v0.1
+polling_interval_s = 15
+
+[health]
+port = 8080
+threshold_s = 60               # /health returns 503 if last tick > 60s ago
+
+[supervisor]
+tick_interval_s = 5.0
+
+[copytrader]
+# Leaderboard wallets to follow. Add proxy wallet addresses here.
+followed_wallets = []
+copy_ratio = 0.10              # fraction of follow's position size to mirror
+min_trade_size = 5.0           # below this, skip the copy
+refresh_interval_s = 60        # how often to refresh the leaderboard

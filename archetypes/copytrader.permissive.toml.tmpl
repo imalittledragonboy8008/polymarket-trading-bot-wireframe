@@ -1,0 +1,11 @@
+# {{bot_name}}.permissive.toml — overlay for paper-mode verification.
+# Activated when {{BOT_NAME_UPPER}}_PERMISSIVE=1.
+# DELIBERATELY LOOSER — use only against a paper account or testnet.
+# REVERT before live operation.
+
+[safety]
+max_position = 999999.0
+max_loss_per_day = 999999.0
+
+[copytrader]
+min_trade_size = 0.01          # accept tiny copies, easier to verify wiring
