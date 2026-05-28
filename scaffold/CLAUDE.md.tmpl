@@ -1,0 +1,27 @@
+# CLAUDE.md — {{bot_name}}
+
+Working agreements for Claude when operating in this repository.
+
+## What this bot does
+
+(Fill in 1–2 sentences describing the edge / strategy.)
+
+## Key conventions
+
+- **Config:** all behavior knobs in `{{bot_name}}.toml`. Permissive overlay in `{{bot_name}}.permissive.toml` is for paper-verification; must be reverted before live.
+- **Safety modes:** `OBSERVE | QUOTE_ONLY | ARMED | LIVE`. Default to `OBSERVE`. See `docs/safety-modes.md`.
+- **Killswitch:** `touch /tmp/{{bot_name}}_KILL` triggers graceful shutdown.
+- **Logging:** every log call uses a stable `event.name.signal` identifier. See `docs/alert-taxonomy.md`.
+- **Idempotency:** all order intents go through `intent_log/` with deterministic keys.
+- **Restart-safety:** supervisor calls `venue.reconcile_positions()` before entering the main loop.
+
+## Forbidden actions
+
+- Never set `mode=LIVE` without operator confirmation.
+- Never modify `.env` files.
+- Never commit `data/`, `*.sqlite`, or `.env`.
+- Never disable the killswitch check in the supervisor.
+
+## Reference
+
+- Polymarket venue toolkit (`src/{{bot_name}}/venue/`) was copied from the wireframe at scaffold time. Its bug-fix headers reference `copytraderv1` memory slugs.

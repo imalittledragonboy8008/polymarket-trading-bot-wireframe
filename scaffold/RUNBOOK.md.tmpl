@@ -1,0 +1,80 @@
+# {{bot_name}} RUNBOOK
+
+Operational procedures for running, diagnosing, and recovering {{bot_name}}.
+
+## Starting the bot
+
+```bash
+cd /path/to/{{bot_name}}
+source .venv/bin/activate
+{{bot_name}} run
+```
+
+For systemd-managed deployment, see [`deploy/{{bot_name}}.service`](deploy/{{bot_name}}.service).
+
+## Stopping the bot
+
+Graceful shutdown (drains in-flight intents):
+
+```bash
+touch /tmp/{{bot_name}}_KILL
+```
+
+The supervisor polls for this file once per tick and exits cleanly.
+
+Hard kill (last resort, may leave intent log inconsistent):
+
+```bash
+pkill -SIGTERM -f '{{bot_name}} run'
+```
+
+## Health checks
+
+```bash
+curl http://localhost:${{{{BOT_NAME_UPPER}}_HEALTH_PORT}:-8080}/health
+```
+
+Returns 200 if last supervisor tick was within `health_threshold_s` seconds (see config).
+
+## Diagnostics
+
+```bash
+./scripts/doctor.sh           # env + venue connectivity
+{{bot_name}} doctor --verbose # in-process diagnostics
+```
+
+## Alert taxonomy
+
+See [`docs/alert-taxonomy.md`](docs/alert-taxonomy.md). Every alert has a stable `event.name.signal` identifier. Common alerts:
+
+| Alert | Meaning | Action |
+|---|---|---|
+| `safety.mode.changed` | Bot transitioned between OBSERVE / QUOTE_ONLY / ARMED / LIVE | Confirm intentional |
+| `safety.exposure.breach` | max_position or max_loss_per_day exceeded | Bot auto-drops to OBSERVE; investigate |
+| `safety.killswitch.triggered` | /tmp/{{bot_name}}_KILL detected | Bot draining + exiting |
+| `venue.ws.fallback` | WebSocket failed, falling back to polling | Expected per `project_copytrader_ws_broken` |
+| `venue.activity.parse_error` | Activity row failed to parse | Likely a REFERRAL_REWARD row; check |
+
+## Recovery procedures
+
+### Crash during order placement
+
+1. Check `intent_log` table in the bot's sqlite db: `sqlite3 data/{{bot_name}}.sqlite "SELECT * FROM intent_log WHERE outcome IS NULL"`
+2. For each pending intent, query Polymarket directly to determine if the order actually placed
+3. Mark resolved intents with their outcome before restarting the bot
+
+### Disk full
+
+```bash
+./scripts/prune.py --older-than=30d --dry-run   # preview
+./scripts/prune.py --older-than=30d              # apply
+```
+
+## Known-broken-things
+
+Document venue-specific gotchas here as you discover them. Reference the upstream issue/memory file where applicable.
+
+(Initial entries from copytraderv1, inherited via venue_toolkit/:)
+- `REFERRAL_REWARD` activity rows fail the SDK parser → `venue/activity_parser.py` wraps with tolerance
+- PnL missing on REDEEM rows → `venue/position_reconciler.py` uses Position endpoint instead
+- Public `ws-live-data` has no proxyWallet filter → `venue/ws_fallback.py` polls every 15s

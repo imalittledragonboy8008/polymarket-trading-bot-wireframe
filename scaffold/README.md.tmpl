@@ -1,0 +1,23 @@
+# {{bot_name}}
+
+A Polymarket trading bot scaffolded from the wireframe.
+
+## Quickstart
+
+```bash
+cp .env.example .env  # fill in PRIVATE_KEY, TELEGRAM_BOT_TOKEN, PROXY_WALLET
+uv sync
+./scripts/doctor.sh   # verifies env + venue connectivity
+{{bot_name}} run      # starts the bot
+```
+
+## Documentation
+
+- [`RUNBOOK.md`](RUNBOOK.md) — operational procedures
+- [`CLAUDE.md`](CLAUDE.md) — working agreements for Claude
+- [`docs/`](docs/) — architecture, contracts, alert taxonomy
+
+## Configuration
+
+- `{{bot_name}}.toml` — main config
+- `{{bot_name}}.permissive.toml` — loosened-filter overlay for paper-mode verification (activate via `{{BOT_NAME_UPPER}}_PERMISSIVE=1`)
