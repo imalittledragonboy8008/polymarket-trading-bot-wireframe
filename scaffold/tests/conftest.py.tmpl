@@ -1,0 +1,36 @@
+"""Shared test fixtures for {{bot_name}}.
+
+Universal fixtures:
+    - frozen_clock: freezegun-based clock pinning
+    - null_telegram: in-memory Telegram sender
+
+Opt-in fixture (only if persistent state is enabled at scaffold time):
+    - tmp_sqlite: per-test sqlite path
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Generator
+
+import pytest
+from freezegun import freeze_time
+
+from {{bot_name}}.alerts.telegram import NullTelegramClient
+
+
+@pytest.fixture
+def frozen_clock() -> Generator[freeze_time, None, None]:
+    with freeze_time("2026-01-01 00:00:00") as f:
+        yield f
+
+
+@pytest.fixture
+def null_telegram() -> NullTelegramClient:
+    return NullTelegramClient()
+
+
+@pytest.fixture
+def tmp_sqlite(tmp_path: Path) -> Path:
+    """A throwaway sqlite path for tests. Schema not applied — apply per-test."""
+    return tmp_path / "test.sqlite"
