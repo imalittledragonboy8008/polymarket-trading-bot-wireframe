@@ -1,0 +1,47 @@
+[project]
+name = "{{bot_name}}"
+version = "0.1.0"
+description = "Polymarket trading bot scaffolded from the wireframe"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp>=3.9",
+    "pydantic>=2.7",
+    "structlog>=24.1",
+    "typer>=0.12",
+    "python-telegram-bot>=21",
+    "tomli>=2.0; python_version < '3.11'",
+    "eth-account>=0.13",
+    "web3>=6.20",
+    "websockets>=12.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "freezegun>=1.5",
+    "ruff>=0.4",
+    "mypy>=1.10",
+    "hypothesis>=6.100",
+]
+
+[project.scripts]
+{{bot_name}} = "{{bot_name}}.cli.run:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{bot_name}}"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "RUF"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
