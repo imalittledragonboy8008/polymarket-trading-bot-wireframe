@@ -1,0 +1,40 @@
+import time
+import urllib.request
+
+from {{bot_name}}.health import serve_in_background
+from {{bot_name}}.monitor.beacon import Beacon
+
+
+def _free_port() -> int:
+    import socket
+    s = socket.socket()
+    s.bind(("", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def test_health_returns_200_when_fresh() -> None:
+    beacon = Beacon()
+    port = _free_port()
+    server, _ = serve_in_background(beacon, port=port, threshold_s=10.0)
+    try:
+        resp = urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
+        assert resp.status == 200
+    finally:
+        server.shutdown()
+
+
+def test_health_returns_503_when_stale() -> None:
+    beacon = Beacon()
+    time.sleep(0.05)
+    port = _free_port()
+    server, _ = serve_in_background(beacon, port=port, threshold_s=0.01)
+    try:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
+            raise AssertionError("expected HTTPError")
+        except urllib.error.HTTPError as e:
+            assert e.code == 503
+    finally:
+        server.shutdown()
