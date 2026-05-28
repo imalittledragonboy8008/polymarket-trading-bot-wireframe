@@ -98,7 +98,7 @@ main() {
             -e "s/{{BOT_NAME_UPPER}}/$bot_name_upper/g" \
             "$f" > "$dest"
         # Preserve executable bit for shell scripts
-        [ -x "$f" ] && chmod +x "$dest"
+        if [ -x "$f" ]; then chmod +x "$dest"; fi
     done)
     echo "  ✓ Copied scaffold/ → $bot_name/ (substituted {{bot_name}}, {{BOT_NAME_UPPER}})"
 

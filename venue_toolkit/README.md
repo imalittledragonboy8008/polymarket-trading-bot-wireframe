@@ -1,6 +1,6 @@
 # Polymarket Venue Toolkit
 
-These files are copied as-is by `init.sh` into `src/{{bot_name}}/venue/` in the generated bot. They encode bug workarounds discovered while operating `copytraderv1`. Each file's header comment names the bug being mitigated and points to the relevant memory slug.
+These files are copied as-is by `init.sh` into `src/<bot_name>/venue/` in the generated bot. They encode bug workarounds discovered while operating `copytraderv1`. Each file's header comment names the bug being mitigated and points to the relevant memory slug.
 
 ## Files
 
