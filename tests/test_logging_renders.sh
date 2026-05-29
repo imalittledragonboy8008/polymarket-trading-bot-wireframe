@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tmpdir=$(mktemp -d)
-trap "rm -rf $tmpdir" EXIT
+trap 'rm -rf "$tmpdir"' EXIT
 
 sed 's/{{bot_name}}/test_bot/g' scaffold/src/{{bot_name}}/logging_setup.py > "$tmpdir/logging_setup.py"
 

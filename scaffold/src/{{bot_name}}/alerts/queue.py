@@ -14,7 +14,16 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+import structlog
+
 from {{bot_name}}.alerts.telegram import TelegramSender
+
+log = structlog.get_logger(__name__)
+
+# Telegram caps messages at 4096 characters. Leave headroom for the event
+# header and a trailing "... [truncated]" marker so we always stay under.
+_MAX_ALERT_CHARS = 3900
+_TRUNCATION_MARKER = "\n... [truncated]"
 
 
 @dataclass(frozen=True)
@@ -24,7 +33,10 @@ class Alert:
 
 
 def _format(alert: Alert) -> str:
-    return f"[{alert.event}]\n{json.dumps(alert.payload, indent=2, sort_keys=True)}"
+    text = f"[{alert.event}]\n{json.dumps(alert.payload, indent=2, sort_keys=True)}"
+    if len(text) > _MAX_ALERT_CHARS:
+        text = text[: _MAX_ALERT_CHARS - len(_TRUNCATION_MARKER)] + _TRUNCATION_MARKER
+    return text
 
 
 class AlertQueue:
@@ -48,22 +60,44 @@ class AlertQueue:
     async def stop(self) -> None:
         if self._worker is None:
             return
-        # Allow any in-flight alerts to flush.
-        await self._queue.join()
+        # Allow any in-flight alerts to flush, but bound the wait — if the
+        # telegram sender is wedged we still need shutdown to proceed.
+        try:
+            await asyncio.wait_for(self._queue.join(), timeout=5.0)
+        except asyncio.TimeoutError:
+            log.warning("alerts.stop.join_timeout", pending=self._queue.qsize())
         self._worker.cancel()
         try:
             await self._worker
         except asyncio.CancelledError:
             pass
         self._worker = None
+        # Best-effort close on the sender so transport sockets release cleanly.
+        close = getattr(self._sender, "close", None)
+        if close is not None:
+            try:
+                result = close()
+                if asyncio.iscoroutine(result):
+                    await result
+            except Exception as exc:
+                log.warning("alerts.sender.close_failed", error=str(exc))
 
     async def _drain(self) -> None:
         while True:
             alert = await self._queue.get()
             try:
                 await self._sender.send(_format(alert))
-            except Exception:
-                # Never crash the alert worker — drop and continue.
-                pass
+            except Exception as exc:
+                # Never crash the alert worker — log and continue. Silence
+                # here would let the system drop alerts with no audit trail.
+                # `alert_event` (not `event`) because structlog treats the
+                # first positional arg as the event name and rejects an
+                # explicit `event=` kwarg as a duplicate.
+                log.warning(
+                    "alerts.send.failed",
+                    alert_event=alert.event,
+                    error=str(exc),
+                    exc_info=True,
+                )
             finally:
                 self._queue.task_done()

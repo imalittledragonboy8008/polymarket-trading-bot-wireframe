@@ -7,15 +7,12 @@ set -euo pipefail
 WIREFRAME_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$WIREFRAME_DIR"
 
-# Use a sibling tmpdir so init.sh's "create as sibling" logic exercises naturally.
-OUT_DIR="$WIREFRAME_DIR/tests/output"
-rm -rf "$OUT_DIR"
-mkdir -p "$OUT_DIR"
-
-# Temporarily move wireframe-side-cwd so init.sh writes into OUT_DIR
+# Temporarily move wireframe-side-cwd so init.sh writes into a fresh tmpdir
 # by symlinking a tmp workspace + wireframe inside it.
 WORKSPACE=$(mktemp -d)
-trap "rm -rf $WORKSPACE" EXIT
+# Single-quote so $WORKSPACE expands at trap-firing time; double-quote inside
+# so a path with spaces still gets removed correctly.
+trap 'rm -rf "$WORKSPACE"' EXIT
 ln -s "$WIREFRAME_DIR" "$WORKSPACE/(polymarket) trading bot wireframe"
 
 cd "$WORKSPACE/(polymarket) trading bot wireframe"
@@ -80,22 +77,39 @@ done
 echo "PASS: all expected files present"
 
 # --- Substitution checks ---
-# No file should still contain {{bot_name}}
-if grep -r "{{bot_name}}" "$BOT" --include="*.py" --include="*.toml" --include="*.sh" --include="*.md" --include="*.sql" 2>/dev/null; then
-    echo "FAIL: found unsubstituted {{bot_name}} in generated bot"
-    exit 1
-fi
-if grep -r "{{BOT_NAME_UPPER}}" "$BOT" --include="*.py" --include="*.toml" --include="*.sh" --include="*.md" 2>/dev/null; then
-    echo "FAIL: found unsubstituted {{BOT_NAME_UPPER}} in generated bot"
-    exit 1
-fi
+# No file should still contain {{bot_name}} or {{BOT_NAME_UPPER}}.
+# grep -r exits 0 on match, 1 on no-match, >=2 on actual error. The previous
+# `if grep ...` swallowed exit 2 as "no match" and passed the test on a real
+# I/O failure — bisect with explicit exit-code handling.
+set +e
+grep -r "{{bot_name}}" "$BOT" --include="*.py" --include="*.toml" --include="*.sh" --include="*.md" --include="*.sql"
+rc=$?
+set -e
+case $rc in
+    0) echo "FAIL: found unsubstituted {{bot_name}} in generated bot"; exit 1 ;;
+    1) : ;; # no match — pass
+    *) echo "ERROR: grep failed with exit $rc"; exit 1 ;;
+esac
+
+set +e
+grep -r "{{BOT_NAME_UPPER}}" "$BOT" --include="*.py" --include="*.toml" --include="*.sh" --include="*.md"
+rc=$?
+set -e
+case $rc in
+    0) echo "FAIL: found unsubstituted {{BOT_NAME_UPPER}} in generated bot"; exit 1 ;;
+    1) : ;;
+    *) echo "ERROR: grep failed with exit $rc"; exit 1 ;;
+esac
 echo "PASS: no unsubstituted placeholders"
 
 # --- Python syntax checks ---
-find "$BOT/src" -name "*.py" -print0 | while IFS= read -r -d '' f; do
+# Use process substitution so the loop body runs in the parent shell.
+# With a pipeline (find | while), the loop runs in a subshell and `exit 1`
+# only kills the subshell — the test would falsely PASS even on syntax errors.
+while IFS= read -r -d '' f; do
     python3 -c "import ast; ast.parse(open('$f').read())" \
         || { echo "FAIL: $f has syntax error"; exit 1; }
-done
+done < <(find "$BOT/src" -name "*.py" -print0)
 echo "PASS: all generated Python files parse"
 
 # --- TOML check ---

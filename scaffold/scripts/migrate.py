@@ -48,12 +48,23 @@ def main() -> int:
             if f.name in applied:
                 continue
             print(f"applying {f.name}", file=sys.stderr)
-            conn.executescript(f.read_text())
-            conn.execute(
-                "INSERT INTO _migrations (filename, applied_ts) VALUES (?, ?)",
-                (f.name, int(time.time())),
-            )
-            conn.commit()
+            # Apply migration SQL and bookkeeping insert in a single transaction
+            # so a partial failure leaves _migrations consistent with the schema.
+            # We split statements manually because conn.executescript() implicitly
+            # commits, which would defeat the atomicity we want here.
+            sql = f.read_text()
+            conn.execute("BEGIN")
+            try:
+                for stmt in [s.strip() for s in sql.split(";") if s.strip()]:
+                    conn.execute(stmt)
+                conn.execute(
+                    "INSERT INTO _migrations (filename, applied_ts) VALUES (?, ?)",
+                    (f.name, int(time.time())),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
 
         print(f"OK: {len(files)} migrations on disk, {len(applied)} previously applied")
         return 0

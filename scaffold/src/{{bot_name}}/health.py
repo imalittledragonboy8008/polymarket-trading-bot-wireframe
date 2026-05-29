@@ -39,9 +39,15 @@ def make_handler(beacon: Beacon, threshold_s: float) -> type[BaseHTTPRequestHand
 
 
 def serve_in_background(
-    beacon: Beacon, port: int, threshold_s: float
+    beacon: Beacon,
+    port: int,
+    threshold_s: float,
+    host: str = "127.0.0.1",
 ) -> tuple[HTTPServer, threading.Thread]:
-    server = HTTPServer(("0.0.0.0", port), make_handler(beacon, threshold_s))
+    # Default to loopback so the health endpoint is not silently exposed to
+    # the public network. Callers wanting public exposure must pass
+    # host="0.0.0.0" explicitly (and front it with auth/firewall).
+    server = HTTPServer((host, port), make_handler(beacon, threshold_s))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread

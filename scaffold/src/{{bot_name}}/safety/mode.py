@@ -30,7 +30,10 @@ _ORDER = [Mode.OBSERVE, Mode.QUOTE_ONLY, Mode.ARMED, Mode.LIVE]
 
 
 def can_transition(current: Mode, target: Mode) -> bool:
-    """Allowed: one step up, or any step down to OBSERVE."""
+    """Allowed: same mode (no-op), one step up, or any step down to OBSERVE."""
+    if target == current:
+        # Idempotent: re-arming to the current mode is a no-op, not an error.
+        return True
     if target == Mode.OBSERVE:
         return True
     ci = _ORDER.index(current)

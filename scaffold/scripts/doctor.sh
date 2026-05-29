@@ -32,8 +32,24 @@ ok ".venv/ present"
 ok ".env present"
 
 # 4. Required env vars
-set -a; . ./.env; set +a
-for v in PRIVATE_KEY PROXY_WALLET TELEGRAM_BOT_TOKEN; do
+# Parse .env line-by-line instead of sourcing it, so a hostile .env can't
+# execute arbitrary shell (e.g. `FOO=$(rm -rf $HOME)`).
+while IFS='=' read -r key value || [ -n "$key" ]; do
+    # Skip blank lines and comments
+    [[ -z "$key" || "$key" =~ ^[[:space:]]*# ]] && continue
+    # Strip surrounding whitespace and optional quotes
+    key="${key//[[:space:]]/}"
+    value="${value%\"}"
+    value="${value#\"}"
+    value="${value%\'}"
+    value="${value#\'}"
+    # Only export safe-looking keys (uppercase + digits + underscore)
+    if [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
+        export "$key=$value"
+    fi
+done < .env
+
+for v in PRIVATE_KEY PROXY_WALLET TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
     [ -n "${!v:-}" ] || fail "$v is empty in .env"
     ok "$v set"
 done
@@ -46,8 +62,9 @@ ok "config.py loads"
 # 6. Venue connectivity (skip in --dry-run)
 if [ "$DRY_RUN" = "0" ]; then
     uv run python -c "
+import sys
 from {{bot_name}}.venue.clob_client import ping
-ping()
+sys.exit(0 if ping() else 1)
 " || fail "Polymarket CLOB ping failed"
     ok "Polymarket CLOB reachable"
 else

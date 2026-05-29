@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tmpdir=$(mktemp -d)
-trap "rm -rf $tmpdir" EXIT
+trap 'rm -rf "$tmpdir"' EXIT
 
 sed 's/{{bot_name}}/test_bot/g' scaffold/pyproject.toml.tmpl > "$tmpdir/pyproject.toml"
 

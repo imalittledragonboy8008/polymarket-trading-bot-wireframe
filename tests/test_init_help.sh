@@ -4,8 +4,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-output=$(./init.sh --help 2>&1) || true
+# Capture real exit code — wrap in set +e/set -e so `set -euo pipefail`
+# at the top doesn't kill us before we can inspect $?. Previously this used
+# `|| true` which forced exit_code=0 and made the next assertion vacuous.
+set +e
+output=$(./init.sh --help 2>&1)
 exit_code=$?
+set -e
 
 if [ $exit_code -ne 0 ]; then
     echo "FAIL: --help should exit 0, got $exit_code"

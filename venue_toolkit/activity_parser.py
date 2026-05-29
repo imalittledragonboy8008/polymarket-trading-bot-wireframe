@@ -14,8 +14,11 @@ copytraderv1/src/copytrader/polymarket/ (search for REFERRAL_REWARD).
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -30,8 +33,11 @@ class ActivityBatch:
     skipped_types: list[str]
 
 
-# Add types here as they're observed. REFERRAL_REWARD is the canonical
-# example of an "unknown to the SDK" type that we tolerate.
+# Add types here as they're observed. REFERRAL_REWARD was added explicitly
+# to defend against the upstream SDK parse bug (polymarket_apis omits
+# REFERRAL_REWARD from its Activity model and raises on the whole batch
+# when one appears). By recognizing it here we preserve the rest of the
+# batch and surface the row downstream for handling/ignoring.
 _KNOWN_TYPES = {
     "TRADE",
     "REWARD",
@@ -49,9 +55,11 @@ def parse_batch(rows: list[dict[str, Any]]) -> ActivityBatch:
     for row in rows:
         t = row.get("type")
         if t is None:
+            logger.warning("activity.missing_type row_keys=%s", list(row.keys()))
             skipped.append("<missing type>")
             continue
         if t not in _KNOWN_TYPES:
+            logger.warning("activity.unknown_type activity_type=%s", t)
             skipped.append(t)
             continue
         parsed.append(ParsedActivity(type=t, raw=row))
