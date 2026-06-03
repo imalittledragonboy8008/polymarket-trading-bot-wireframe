@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Tier 3 fuzz runner — rendered into {{bot_name}} at tests/fuzz_runner.py.
+
+Drives a deterministic intent stream against the bot's IntentLedger and a
+fake venue JSONL file. Designed to be SIGKILL'd at random points; on next
+start, recover() reconciles any pending intents.
+
+Run modes:
+    python tests/fuzz_runner.py --db PATH --venue PATH --tick-ms N --max-seq N
+    python tests/fuzz_runner.py --db PATH --venue PATH --recover-only
+    python tests/fuzz_runner.py --self-test
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import signal
+import sqlite3
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from {{bot_name}}.intent_log.ledger import IntentLedger, Intent, Outcome
+
+
+def _venue_keys_from_file(venue_path: Path) -> set[str]:
+    """Return the set of idempotency_keys in venue_orders.jsonl.
+
+    Truncated/partial JSON lines (possible under crash mid-fsync) are skipped
+    silently — the audit pass counts them separately.
+    """
+    if not venue_path.exists():
+        return set()
+    keys: set[str] = set()
+    for line in venue_path.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        keys.add(obj["key"])
+    return keys
+
+
+def _append_venue(venue_fd: int, key: str, seq: int) -> None:
+    """Atomic-ish append of one JSON line to the venue file, fsync'd."""
+    payload = json.dumps({"key": key, "seq": seq, "ts": time.time_ns()}, separators=(',', ':'))
+    os.write(venue_fd, (payload + "\n").encode())
+    os.fsync(venue_fd)
+
+
+def recover(ledger: IntentLedger, venue_path: Path) -> int:
+    """Reconcile every ledger.pending() intent against the venue file.
+
+    For each pending intent:
+      - if its key appears in the venue, the venue accepted it before crash
+        -> resolve as confirmed.
+      - else, the venue write either never happened or was truncated
+        -> re-attempt the venue write, then resolve.
+    Returns the count of reconciled intents.
+    """
+    pending = ledger.pending()
+    if not pending:
+        return 0
+
+    # Read existing venue keys first (before opening for append)
+    venue_keys = _venue_keys_from_file(venue_path)
+
+    # Now open for append to write missing entries
+    venue_path.parent.mkdir(parents=True, exist_ok=True)
+    venue_fd = os.open(str(venue_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        count = 0
+        for intent in pending:
+            if intent.idempotency_key in venue_keys:
+                ledger.resolve(
+                    intent.idempotency_key,
+                    Outcome(status="confirmed", detail={"recovered": True, "path": "in_venue"}),
+                )
+            else:
+                seq = int(intent.idempotency_key.split("-")[1])
+                _append_venue(venue_fd, intent.idempotency_key, seq)
+                ledger.resolve(
+                    intent.idempotency_key,
+                    Outcome(status="confirmed", detail={"recovered": True, "path": "reattempted"}),
+                )
+            count += 1
+        return count
+    finally:
+        os.close(venue_fd)
+
+
+async def tick(ledger: IntentLedger, venue_fd: int, seq: int) -> None:
+    """One business-logic tick: record -> venue-write -> resolve."""
+    key = f"order-{seq:06d}"
+    intent = Intent(
+        idempotency_key=key,
+        kind="place_order",
+        payload={"seq": seq, "ts_ns": time.time_ns()},
+    )
+    inserted = ledger.record(intent)
+    if not inserted:
+        # Recovery should have advanced seq past existing keys. Hitting this
+        # means the seq-derivation logic is wrong; let the process exit non-zero
+        # so the audit can surface the resulting state.
+        raise RuntimeError(f"steady-state tick collided with existing key {key}")
+    _append_venue(venue_fd, key, seq)
+    ledger.resolve(key, Outcome(status="confirmed", detail={}))
+
+
+def _next_seq(db_path: Path) -> int:
+    conn = sqlite3.connect(str(db_path))
+    try:
+        row = conn.execute("SELECT MAX(idempotency_key) FROM intent_log").fetchone()
+    finally:
+        conn.close()
+    if row is None or row[0] is None:
+        return 1
+    # Keys are "order-NNNNNN" with zero-padded width 6; lexical max == numeric max
+    return int(row[0].split("-")[1]) + 1
+
+
+async def _main_loop(db_path: Path, venue_path: Path, tick_ms: int, max_seq: int) -> None:
+    venue_path.parent.mkdir(parents=True, exist_ok=True)
+    venue_fd = os.open(str(venue_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    ledger = IntentLedger(db_path)
+
+    stop = asyncio.Event()
+    if sys.platform != "win32":
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, stop.set)
+
+    try:
+        recover(ledger, venue_path)
+        seq = _next_seq(db_path)
+        while not stop.is_set() and seq <= max_seq:
+            await tick(ledger, venue_fd, seq)
+            seq += 1
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=tick_ms / 1000.0)
+            except asyncio.TimeoutError:
+                pass
+    finally:
+        ledger.close()
+        os.close(venue_fd)
+
+
+def _self_test() -> int:
+    """Test recover() in three states without needing the harness."""
+    with tempfile.TemporaryDirectory() as td:
+        tdp = Path(td)
+        db = tdp / "intent.db"
+        venue = tdp / "venue.jsonl"
+
+        # Build schema (matches scaffold/src/{{bot_name}}/db/migrations/001_init.sql)
+        conn = sqlite3.connect(str(db))
+        conn.executescript(
+            "CREATE TABLE intent_log ("
+            " idempotency_key TEXT PRIMARY KEY,"
+            " kind TEXT NOT NULL,"
+            " payload_json TEXT NOT NULL,"
+            " outcome_json TEXT,"
+            " created_ts INTEGER NOT NULL,"
+            " resolved_ts INTEGER);"
+        )
+        now = int(time.time())
+        # Case A: pending intent, key IS in venue -> recover should resolve as confirmed
+        conn.execute(
+            "INSERT INTO intent_log VALUES (?, ?, ?, ?, ?, ?)",
+            ("order-000001", "place_order", '{"seq":1}', None, now, None),
+        )
+        # Case B: pending intent, key NOT in venue -> recover should write+resolve
+        conn.execute(
+            "INSERT INTO intent_log VALUES (?, ?, ?, ?, ?, ?)",
+            ("order-000002", "place_order", '{"seq":2}', None, now, None),
+        )
+        # Case C: pending intent, only truncated line for its key in venue -> treat as B
+        conn.execute(
+            "INSERT INTO intent_log VALUES (?, ?, ?, ?, ?, ?)",
+            ("order-000003", "place_order", '{"seq":3}', None, now, None),
+        )
+        conn.commit()
+        conn.close()
+
+        # Venue: A is present, C has a truncated line (no newline, no closing brace)
+        venue.write_text(
+            '{"key":"order-000001","seq":1,"ts":0}\n'
+            '{"key":"order-000003","seq":3,'  # truncated mid-write, no newline
+        )
+
+        ledger = IntentLedger(db)
+        try:
+            n = recover(ledger, venue)
+        finally:
+            ledger.close()
+
+        # All three pending should now be resolved
+        conn = sqlite3.connect(str(db))
+        try:
+            rows = conn.execute(
+                "SELECT idempotency_key, outcome_json FROM intent_log ORDER BY idempotency_key"
+            ).fetchall()
+        finally:
+            conn.close()
+
+        for key, outcome in rows:
+            assert outcome is not None, f"recover left {key} pending: outcome={outcome}"
+        assert n == 3, f"expected 3 reconciled, got {n}"
+
+        # Case B/C: venue should now contain order-000002 and order-000003 too
+        venue_now = venue.read_text()
+        assert '"key":"order-000002"' in venue_now, "recover did not write order-000002"
+        assert venue_now.count('"key":"order-000003"') >= 1, "recover did not write order-000003"
+
+        print("self-test PASS: recover handles in-venue, not-in-venue, truncated cases")
+        return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", type=Path)
+    parser.add_argument("--venue", type=Path)
+    parser.add_argument("--tick-ms", type=int, default=25)
+    parser.add_argument("--max-seq", type=int, default=10000)
+    parser.add_argument("--recover-only", action="store_true")
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+
+    if args.self_test:
+        return _self_test()
+
+    if not args.db or not args.venue:
+        parser.error("--db and --venue required (or use --self-test)")
+
+    if args.recover_only:
+        ledger = IntentLedger(args.db)
+        try:
+            n = recover(ledger, args.venue)
+            print(f"recover-only reconciled {n} intents")
+        finally:
+            ledger.close()
+        return 0
+
+    asyncio.run(_main_loop(args.db, args.venue, args.tick_ms, args.max_seq))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
